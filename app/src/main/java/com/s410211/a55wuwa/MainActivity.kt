@@ -583,7 +583,8 @@ class MainActivity : Activity() {
         sampledAtMillis: Long
     ): String = buildString {
         appendLine("最近取樣：系統啟動後 ${sampledAtMillis} ms")
-        appendLine("gpu_busy 會顯示 0–100 候選百分比解析；來源精度仍待確認。")
+        appendLine("優先負載來源：SGPU interface/current_utilization；以單點候選百分比解析，實機遊戲負載校準仍待驗證。")
+        appendLine("current_cu_utilization 是輔助計算單元指標，不與整體 GPU 負載混算；gpu_busy 僅保留為備援。")
         appendLine("GPU 頻率及限制節點保留原始值；單位與即時性未確認前不換算成 MHz。")
         gpuResults.forEach { (candidate, reading) ->
             appendLine()
@@ -682,7 +683,8 @@ class MainActivity : Activity() {
     }
 
     private fun GpuNodeCandidate.roleLabel(): String = when (role) {
-        com.s410211.a55wuwa.telemetry.GpuNodeRole.UTILIZATION_CANDIDATE -> "GPU 負載候選"
+        com.s410211.a55wuwa.telemetry.GpuNodeRole.UTILIZATION_CANDIDATE -> "GPU 整體負載候選"
+        com.s410211.a55wuwa.telemetry.GpuNodeRole.AUXILIARY_UTILIZATION_CANDIDATE -> "GPU 計算單元負載候選"
         com.s410211.a55wuwa.telemetry.GpuNodeRole.CURRENT_CLOCK_CANDIDATE -> "GPU 當前頻率候選"
         com.s410211.a55wuwa.telemetry.GpuNodeRole.SUPPORTED_CLOCK_TABLE -> "GPU 支援頻率表"
         com.s410211.a55wuwa.telemetry.GpuNodeRole.TEMPERATURE_CANDIDATE -> "GPU 溫度候選"
@@ -845,7 +847,13 @@ class MainActivity : Activity() {
                 sessionStatusValueText?.text =
                     prefs.getString("session_status", "背景服務執行中") ?: "背景服務執行中"
                 val at = prefs.getLong("sampled_at", 0L)
-                val busy = prefs.getString(
+                val utilization = prefs.getString(
+                    "gpu_" + "/sys/class/devfreq/10e00000.sgpu/interface/current_utilization".hashCode(), null
+                ) ?: "—"
+                val cuUtilization = prefs.getString(
+                    "gpu_" + "/sys/class/devfreq/10e00000.sgpu/interface/current_cu_utilization".hashCode(), null
+                ) ?: "—"
+                val busyFallback = prefs.getString(
                     "gpu_" + "/sys/kernel/gpu/gpu_busy".hashCode(), null
                 ) ?: "—"
                 val clock = prefs.getString(
@@ -854,7 +862,7 @@ class MainActivity : Activity() {
                 val devfreqClock = prefs.getString(
                     "gpu_" + "/sys/class/devfreq/10e00000.sgpu/cur_freq".hashCode(), null
                 ) ?: "—"
-                gpuValueText?.text = "GPU busy raw：$busy\nGPU clock raw：$clock\ndevfreq cur_freq raw：$devfreqClock\n取樣：$at ms"
+                gpuValueText?.text = "GPU 整體負載（SGPU current_utilization）：$utilization\nGPU 計算單元負載（current_cu_utilization）：$cuUtilization\n舊 gpu_busy 備援 raw：$busyFallback\nGPU clock raw：$clock\ndevfreq cur_freq raw：$devfreqClock\n取樣：$at ms"
                 fun cpuText(index: Int): String {
                     val khz = prefs.getString("cpu_policy_$index", null)?.toLongOrNull()
                         ?: return "—"
