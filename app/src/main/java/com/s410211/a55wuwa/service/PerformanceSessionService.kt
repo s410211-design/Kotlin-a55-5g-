@@ -626,6 +626,9 @@ class PerformanceSessionService : Service() {
         val prefs = getSharedPreferences(SNAPSHOT_PREFS, MODE_PRIVATE)
         fun rawGpu(path: String): String =
             prefs.getString("gpu_" + path.hashCode(), null)?.take(24) ?: "—"
+        val gpuUtilization = rawGpu("/sys/class/devfreq/10e00000.sgpu/interface/current_utilization")
+        val gpuCuUtilization = rawGpu("/sys/class/devfreq/10e00000.sgpu/interface/current_cu_utilization")
+        val gpuBusyFallback = rawGpu("/sys/kernel/gpu/gpu_busy")
         fun cpuMHz(index: Int): String {
             val khz = prefs.getString("cpu_policy_$index", null)?.toLongOrNull()
                 ?: return "—"
@@ -653,7 +656,9 @@ class PerformanceSessionService : Service() {
         }
         val hudText = buildString {
             appendLine("A55 · 鳴潮 HUD")
-            appendLine("GPU busy raw：${rawGpu("/sys/kernel/gpu/gpu_busy")}")
+            appendLine("GPU 整體負載（SGPU current_utilization）：$gpuUtilization")
+            appendLine("GPU 計算單元負載（current_cu_utilization）：$gpuCuUtilization")
+            appendLine("舊 gpu_busy 備援 raw：$gpuBusyFallback")
             appendLine("GPU clock raw：${rawGpu("/sys/kernel/gpu/gpu_clock")}")
             appendLine("devfreq cur_freq raw：${rawGpu("/sys/class/devfreq/10e00000.sgpu/cur_freq")}")
             appendLine("CPU policy0：${cpuMHz(0)}")
