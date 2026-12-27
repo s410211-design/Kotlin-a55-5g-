@@ -2,6 +2,7 @@ package com.s410211.a55wuwa.telemetry
 
 enum class GpuNodeRole {
     UTILIZATION_CANDIDATE,
+    AUXILIARY_UTILIZATION_CANDIDATE,
     CURRENT_CLOCK_CANDIDATE,
     SUPPORTED_CLOCK_TABLE,
     TEMPERATURE_CANDIDATE,
@@ -27,9 +28,29 @@ object GpuNodeCatalog {
      */
     val candidates: List<GpuNodeCandidate> = listOf(
         GpuNodeCandidate(
+            "/sys/class/devfreq/10e00000.sgpu/interface/current_utilization",
+            GpuNodeRole.UTILIZATION_CANDIDATE,
+            "SM-A5560 retail firmware: exact node exists and is readable. SGPU DVFS thresholds use a 0–100-style scale; verify dynamic game-load correlation before treating it as calibrated hardware utilization."
+        ),
+        GpuNodeCandidate(
+            "/sys/class/devfreq/10e00000.sgpu/interface/current_cu_utilization",
+            GpuNodeRole.AUXILIARY_UTILIZATION_CANDIDATE,
+            "SM-A5560 retail firmware: readable auxiliary compute-unit utilization value; keep separate from overall GPU utilization."
+        ),
+        GpuNodeCandidate(
+            "/sys/class/devfreq/10e00000.sgpu/interface/utilization_source",
+            GpuNodeRole.UTILIZATION_SOURCE,
+            "Reports the currently selected SGPU utilization source; observed value on this device is jiffies."
+        ),
+        GpuNodeCandidate(
+            "/sys/class/devfreq/10e00000.sgpu/interface/available_utilization_sources",
+            GpuNodeRole.AVAILABLE_UTILIZATION_SOURCES,
+            "Lists driver-supported source names; availability does not prove hardware-counter validity."
+        ),
+        GpuNodeCandidate(
             "/sys/kernel/gpu/gpu_busy",
             GpuNodeRole.UTILIZATION_CANDIDATE,
-            "SM-A5560 ADB samples vary within 0..100; treated as candidate instantaneous percentage, with source precision still to verify."
+            "Fallback candidate only. Keep separate from SGPU interface current_utilization until its retail-kernel semantics are independently validated."
         ),
         GpuNodeCandidate(
             "/sys/kernel/gpu/gpu_clock",
