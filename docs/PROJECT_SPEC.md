@@ -1,3 +1,5 @@
+> **Scope update for `feature/global-autoboost-foundation`:** this document predates the global AutoBoost direction. Its game-specific launch, HUD, and FPS requirements are historical reference only. The active implementation scope is device-wide CPU/GPU load-based control with thermal-first safety, as defined in [AUTOBOOST_IMPLEMENTATION.md](AUTOBOOST_IMPLEMENTATION.md). The global controller must not inspect or distinguish foreground apps.
+
 # Galaxy A55 5G — Wuthering Waves Monitor & Booster
 
 ## Project goal
