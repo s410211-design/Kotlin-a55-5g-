@@ -5,24 +5,28 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
-/** Sole gateway for privileged sysfs access. Only known minimum-clock nodes are writable. */
+/** Sole privileged sysfs gateway. Only verified minimum-frequency controls are writable. */
 object CpuGpu {
     data class Result(val ok: Boolean, val value: String? = null, val error: String? = null)
     private const val PREFS = "restore_journal"
+    private val cpuNode = Regex("/sys/devices/system/cpu/cpufreq/policy[0-9]+/scaling_min_freq")
+    private val cpuPolicyFile = Regex("/sys/devices/system/cpu/cpufreq/policy[0-9]+/(scaling_cur_freq|scaling_max_freq|scaling_available_frequencies)")
 
-    private fun writable(path: String): Boolean =
-        path.matches(Regex("/sys/devices/system/cpu/cpufreq/policy[0-9]+/scaling_min_freq")) ||
-        path == "/sys/kernel/gpu/gpu_min_clock"
+    private fun writable(path: String): Boolean = cpuNode.matches(path) || path == "/sys/kernel/gpu/gpu_min_clock"
 
     private fun readable(path: String): Boolean =
-        writable(path) || path == "/proc/stat" ||
+        writable(path) || cpuPolicyFile.matches(path) || path == "/proc/stat" ||
         path in setOf("/sys/kernel/gpu/gpu_busy", "/sys/kernel/gpu/gpu_clock", "/sys/kernel/gpu/gpu_tmu")
 
     private fun shell(script: String): Pair<String, Int> = try {
         val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
-        val output = BufferedReader(InputStreamReader(p.inputStream)).use { it.readText().take(8192) }
-        if (!p.waitFor(3, TimeUnit.SECONDS)) { p.destroyForcibly(); "" to 124 }
-        else output to p.exitValue()
+        if (!p.waitFor(3, TimeUnit.SECONDS)) {
+            p.destroyForcibly()
+            "" to 124
+        } else {
+            val output = BufferedReader(InputStreamReader(p.inputStream)).use { it.readText().take(8192) }
+            output to p.exitValue()
+        }
     } catch (e: Exception) { (e.message ?: "root unavailable") to 126 }
 
     fun rootAvailable(): Boolean = shell("id").first.startsWith("uid=0")
@@ -39,8 +43,22 @@ object CpuGpu {
 
     fun gpuMinNode(): String? = "/sys/kernel/gpu/gpu_min_clock".takeIf { read(it) != null }
 
-    fun apply(context: Context, path: String, target: Long): Result {
-        if (!writable(path) || target !in 100_000L..3_000_000L) return Result(false, error = "Unsupported control")
+    private fun normalize(path: String, requested: Long): Long {
+        if (path == "/sys/kernel/gpu/gpu_min_clock") {
+            return listOf(450_000L, 544_000L, 648_000L, 750_000L, 864_000L, 960_000L, 1_025_000L, 1_152_000L, 1_300_000L)
+                .filter { it <= requested }.maxOrNull() ?: 450_000L
+        }
+        val directory = path.substringBeforeLast('/')
+        val available = read("$directory/scaling_available_frequencies")
+            ?.split(Regex("\\s+"))?.mapNotNull { it.toLongOrNull() }?.sorted()
+        val max = read("$directory/scaling_max_freq")?.toLongOrNull()
+        val cap = if (max != null) minOf(requested, max) else requested
+        return available?.filter { it <= cap }?.maxOrNull() ?: cap
+    }
+
+    fun apply(context: Context, path: String, requested: Long): Result {
+        if (!writable(path) || requested !in 100_000L..3_000_000L) return Result(false, error = "Unsupported control")
+        val target = normalize(path, requested)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val originalKey = "original:$path"
         if (!prefs.contains(originalKey)) {
