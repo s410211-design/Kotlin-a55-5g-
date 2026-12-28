@@ -16,13 +16,17 @@ object Sensor {
 
     fun sample(): DeviceSample {
         val cpu = File("/proc/stat").readTextOrNull()?.let(::cpuPercent)
-        val gpuRaw = File("/sys/kernel/gpu/gpu_busy").readTextOrNull() ?: CpuGpu.read("/sys/kernel/gpu/gpu_busy")\n        val gpu = gpuRaw?.trim()?.toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it in 0.0..100.0 }
+        val gpuRaw = File("/sys/kernel/gpu/gpu_busy").readTextOrNull()
+            ?: CpuGpu.read("/sys/kernel/gpu/gpu_busy")
+        val gpu = gpuRaw?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
         val cpuFreq = (0..7).mapNotNull { policy ->
             File("/sys/devices/system/cpu/cpufreq/policy$policy/scaling_cur_freq").readTextOrNull()?.toLongOrNull()
         }.maxOrNull()
-        val gpuFreq = CpuGpu.read("/sys/kernel/gpu/gpu_clock")?.toLongOrNull()
-        return DeviceSample(cpu, gpu, cpuFreq, gpuFreq, CpuGpu.thermalReadings())
+        val gpuFreqRaw = File("/sys/kernel/gpu/gpu_clock").readTextOrNull()
+            ?: CpuGpu.read("/sys/kernel/gpu/gpu_clock")
+        val gpuFreq = gpuFreqRaw?.toLongOrNull()
+        val temps = temperatures().ifEmpty { CpuGpu.thermalReadings() }
+        return DeviceSample(cpu, gpu, cpuFreq, gpuFreq, temps)
     }
 
     private fun cpuPercent(raw: String): Double? {
