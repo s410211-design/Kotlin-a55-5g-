@@ -39,10 +39,12 @@ class MainService : Service() {
 
     private fun runController() {
         try {
-            if (!CpuGpu.rootAvailable()) {
-                update("Root 不可用；未修改設定")
+            val rootStatus = CpuGpu.rootStatus()
+            if (!rootStatus.startsWith("Root 已取得")) {
+                update("$rootStatus；未修改設定")
                 return
             }
+            update(rootStatus)
             val cpuNodes = CpuGpu.cpuMinNodes()
             val gpuNode = CpuGpu.gpuMinNode()
             if (cpuNodes.isEmpty()) {
