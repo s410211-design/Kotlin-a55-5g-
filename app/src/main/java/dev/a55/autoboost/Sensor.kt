@@ -17,24 +17,25 @@ object Sensor {
     @Synchronized
     fun sample(): DeviceSample {
         val cpu = File("/proc/stat").readTextOrNull()?.let(::cpuPercent)
-        val gpuRaw = File("/sys/kernel/gpu/gpu_busy").readTextOrNull()
-            ?: CpuGpu.read("/sys/kernel/gpu/gpu_busy")
-        val gpu = gpuRaw?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
         val cpuFreq = (0..7).mapNotNull { policy ->
-            File("/sys/devices/system/cpu/cpufreq/policy$policy/scaling_cur_freq").readTextOrNull()?.trim()?.toLongOrNull()
+            CpuGpu.read("/sys/devices/system/cpu/cpufreq/policy$policy/scaling_cur_freq")
+                ?.toLongOrNull()
         }.maxOrNull()
-        val gpuFreqRaw = File("/sys/kernel/gpu/gpu_clock").readTextOrNull()
-            ?: CpuGpu.read("/sys/kernel/gpu/gpu_clock")
-        val gpuFreq = gpuFreqRaw?.trim()?.toLongOrNull()?.takeIf { it in 100_000L..2_000_000L }
+
+        // The retail A55's devfreq current_utilization raw unit has not been validated.
+        // Keep GPU load unavailable rather than mislabeling an unknown counter as percent.
+        val gpuLoad: Double? = null
+        val gpuFreq = CpuGpu.read("/sys/class/devfreq/10e00000.sgpu/cur_freq")
+            ?.toLongOrNull()?.takeIf { it in 100_000L..2_000_000L }
+
         val temps = temperatures().ifEmpty { CpuGpu.thermalReadings() }
-        return DeviceSample(cpu, gpu, cpuFreq, gpuFreq, temps)
+        return DeviceSample(cpu, gpuLoad, cpuFreq, gpuFreq, temps)
     }
 
     private fun cpuPercent(raw: String): Double? {
         val fields = raw.lineSequence().firstOrNull { it.startsWith("cpu ") }
             ?.trim()?.split(Regex("\\s+"))?.drop(1) ?: return null
-        // Linux /proc/stat: user..steal are the first eight counters. Guest and
-        // guest_nice are already included in user/nice and must not be double-counted.
+        // user..steal are the first eight counters; guest counters are already included.
         if (fields.size < 8) return null
         val counters = fields.take(8).map { it.toLongOrNull() ?: return null }
         if (counters.any { it < 0L }) return null
