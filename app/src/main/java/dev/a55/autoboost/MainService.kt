@@ -27,7 +27,7 @@ class MainService : Service() {
         if (intent?.action == ACTION_STOP) {
             active = false
             worker?.interrupt()
-            stopSelf()
+            if (worker == null) stopSelfResult(startId)
             return START_NOT_STICKY
         }
         if (!active) {
@@ -50,13 +50,15 @@ class MainService : Service() {
             val cpuNodes = CpuGpu.cpuMinNodes()
             val gpuNode = CpuGpu.gpuMinNode()
             if (cpuNodes.isEmpty()) {
-                update("找不到 CPU 控制節點")
+                update("找不到可讀取的 CPU 控制節點")
                 return
             }
+
             while (active && !Thread.currentThread().isInterrupted) {
                 val sample = Sensor.sample()
                 val thermal = Thermal.state(sample)
                 val plan = controller.decide(sample, thermal)
+
                 if (plan.state == "SAFE" || plan.state == "THERMAL") {
                     CpuGpu.restore(this)
                     update("保護模式 · CPU ${sample.cpuLoad?.toInt() ?: "--"}% · ${thermal.name}")
@@ -65,26 +67,36 @@ class MainService : Service() {
                 }
 
                 val results = cpuNodes.map { CpuGpu.apply(this, it, plan.cpuMinKhz) }.toMutableList()
-                if (gpuNode != null) results += CpuGpu.apply(this, gpuNode, plan.gpuMinKhz)
-                val failed = results.any { !it.ok }
-                if (failed) {
+                // Do not write GPU controls until this retail firmware's utilization unit is validated.
+                if (sample.gpuLoad != null && gpuNode != null) {
+                    results += CpuGpu.apply(this, gpuNode, plan.gpuMinKhz)
+                }
+                if (results.any { !it.ok }) {
                     CpuGpu.restore(this)
-                    update("寫入驗證失敗；已恢復可恢復項目")
+                    update("寫入或讀回驗證失敗；已嘗試安全恢復")
                     Thread.sleep(3_000)
                     continue
                 }
-                val gpuStatus = if (gpuNode == null) "GPU節點不可用" else "GPU已控制"
-                update("CPU ${sample.cpuLoad?.toInt() ?: "--"}% · GPU ${sample.gpuLoad?.toInt() ?: "--"}% · ${thermal.name} · $gpuStatus")
+
+                val gpuStatus = when {
+                    gpuNode == null -> "GPU控制節點不可用"
+                    sample.gpuLoad == null -> "GPU負載來源待驗證，未調頻"
+                    else -> "GPU已依負載調節"
+                }
+                update("CPU ${sample.cpuLoad?.toInt() ?: "--"}% · GPU負載 ${sample.gpuLoad?.toInt() ?: "--"}% · ${thermal.name} · $gpuStatus")
                 Thread.sleep(1_500)
             }
         } catch (_: InterruptedException) {
-            // Normal stop path.
+            // Stop request; the finally block performs conditional restore.
         } catch (e: Exception) {
             update("控制錯誤：${e.javaClass.simpleName}")
         } finally {
-            // Never trigger a second KernelSU authorization request after the first check failed.
-            if (rootAcquired) runCatching { CpuGpu.restore(this) }
+            if (rootAcquired) {
+                val restored = runCatching { CpuGpu.restore(this) }.getOrDefault(emptyList())
+                update(if (restored.isNotEmpty()) "已停止 · 已恢復 ${restored.size} 個控制點" else "已停止 · 已檢查還原狀態")
+            }
             active = false
+            worker = null
             stopSelf()
         }
     }
@@ -120,6 +132,6 @@ class MainService : Service() {
     companion object {
         private const val CHANNEL = "a55_autoboost"
         private const val ID = 5501
-        private const val ACTION_STOP = "dev.a55.autoboost.STOP"
+        const val ACTION_STOP = "dev.a55.autoboost.STOP"
     }
 }
