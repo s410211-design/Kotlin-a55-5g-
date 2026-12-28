@@ -74,33 +74,56 @@ object CpuGpu {
         val target = normalize(path, requested)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val originalKey = "original:$path"
-        if (!prefs.contains(originalKey)) {
-            val original = read(path) ?: return Result(false, error = "Cannot read original value")
-            prefs.edit().putString(originalKey, original).apply()
+        val original = prefs.getString(originalKey, null)?.toLongOrNull()
+        val current = read(path)?.toLongOrNull() ?: return Result(false, error = "Current value unavailable")
+        val previousApplied = prefs.getLong("applied:$path", Long.MIN_VALUE)
+
+        if (original == null) {
+            prefs.edit().putString(originalKey, current.toString()).apply()
+        } else if (previousApplied == Long.MIN_VALUE && current != original) {
+            return Result(false, current.toString(), "Pending restore needs review")
+        } else if (previousApplied != Long.MIN_VALUE && current != previousApplied && current != original) {
+            return Result(false, current.toString(), "External value change detected")
+        }
+
+        if (current == target) {
+            prefs.edit().putLong("applied:$path", target).apply()
+            return Result(true, target.toString())
         }
         val (out, code) = shell("echo $target > $path && cat $path")
-        val actual = out.trim().lineSequence().lastOrNull()
-        if (code == 0 && actual == target.toString()) {
-            prefs.edit().putLong("applied:$path", target).apply()
-            return Result(true, actual)
-        }
-        return Result(false, actual, "Write/readback mismatch ($code)")
+        val actual = out.trim().lineSequence().lastOrNull()?.toLongOrNull()
+        if (actual != null) prefs.edit().putLong("applied:$path", actual).apply()
+        if (code == 0 && actual == target) return Result(true, actual.toString())
+        return Result(false, actual?.toString(), "Write/readback mismatch ($code)")
     }
 
     fun restore(context: Context): List<String> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val restored = mutableListOf<String>()
+        val removeKeys = mutableListOf<String>()
         prefs.all.keys.filter { it.startsWith("original:") }.forEach { key ->
             val path = key.removePrefix("original:")
             val original = prefs.getString(key, null)?.toLongOrNull() ?: return@forEach
             val applied = prefs.getLong("applied:$path", Long.MIN_VALUE)
-            val current = read(path)?.toLongOrNull()
-            if (writable(path) && applied != Long.MIN_VALUE && current == applied) {
-                val (out, code) = shell("echo $original > $path && cat $path")
-                if (code == 0 && out.trim().lineSequence().lastOrNull() == original.toString()) restored += path
+            val current = read(path)?.toLongOrNull() ?: return@forEach
+            when {
+                current == original -> removeKeys += listOf(key, "applied:$path")
+                applied != Long.MIN_VALUE && current == applied -> {
+                    val (out, code) = shell("echo $original > $path && cat $path")
+                    if (code == 0 && out.trim().lineSequence().lastOrNull()?.toLongOrNull() == original) {
+                        restored += path
+                        removeKeys += listOf(key, "applied:$path")
+                    }
+                }
+                applied != Long.MIN_VALUE && current != applied -> {
+                    // Another controller changed it; leave that value untouched.
+                    removeKeys += listOf(key, "applied:$path")
+                }
             }
         }
-        prefs.edit().clear().apply()
+        val editor = prefs.edit()
+        removeKeys.distinct().forEach(editor::remove)
+        editor.apply()
         return restored
     }
 }
