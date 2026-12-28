@@ -24,33 +24,40 @@ object CpuGpu {
      * Drain stdout while the process runs (avoids pipe deadlocks), cap retained output,
      * use the known KernelSU entry point, and allow time for the first authorization prompt.
      */
-    private fun shell(script: String): Pair<String, Int> = try {
-        val process = ProcessBuilder("/system/bin/su", "-c", script)
-            .redirectErrorStream(true)
-            .start()
-        val output = CompletableFuture.supplyAsync {
-            process.inputStream.use { input ->
-                val retained = ByteArrayOutputStream()
-                val buffer = ByteArray(1024)
-                var count: Int
-                while (input.read(buffer).also { count = it } != -1) {
-                    val remaining = OUTPUT_LIMIT - retained.size()
-                    if (remaining > 0) retained.write(buffer, 0, minOf(count, remaining))
+    private fun shell(script: String): Pair<String, Int> {
+        var process: Process? = null
+        return try {
+            process = ProcessBuilder("/system/bin/su", "-c", script)
+                .redirectErrorStream(true)
+                .start()
+            val running = process
+            val output = CompletableFuture.supplyAsync {
+                running.inputStream.use { input ->
+                    val retained = ByteArrayOutputStream()
+                    val buffer = ByteArray(1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        val remaining = OUTPUT_LIMIT - retained.size()
+                        if (remaining > 0) retained.write(buffer, 0, minOf(count, remaining))
+                    }
+                    retained.toString(Charsets.UTF_8.name())
                 }
-                retained.toString(Charsets.UTF_8.name())
             }
+            if (!running.waitFor(ROOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                running.destroyForcibly()
+                running.waitFor(1, TimeUnit.SECONDS)
+                output.cancel(true)
+                "" to 124
+            } else {
+                val text = runCatching { output.get(2, TimeUnit.SECONDS) }.getOrDefault("")
+                text to running.exitValue()
+            }
+        } catch (e: Exception) {
+            process?.destroyForcibly()
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            (e.message ?: "root unavailable") to if (e is InterruptedException) 125 else 126
         }
-        if (!process.waitFor(ROOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            process.waitFor(1, TimeUnit.SECONDS)
-            output.cancel(true)
-            "" to 124
-        } else {
-            val text = runCatching { output.get(2, TimeUnit.SECONDS) }.getOrDefault("")
-            text to process.exitValue()
-        }
-    } catch (e: Exception) {
-        (e.message ?: "root unavailable") to 126
     }
 
     fun rootStatus(): String {
