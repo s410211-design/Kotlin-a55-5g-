@@ -38,12 +38,14 @@ class MainService : Service() {
     }
 
     private fun runController() {
+        var rootAcquired = false
         try {
             val rootStatus = CpuGpu.rootStatus()
             if (!rootStatus.startsWith("Root 已取得")) {
                 update("$rootStatus；未修改設定")
                 return
             }
+            rootAcquired = true
             update(rootStatus)
             val cpuNodes = CpuGpu.cpuMinNodes()
             val gpuNode = CpuGpu.gpuMinNode()
@@ -80,7 +82,8 @@ class MainService : Service() {
         } catch (e: Exception) {
             update("控制錯誤：${e.javaClass.simpleName}")
         } finally {
-            CpuGpu.restore(this)
+            // Never trigger a second KernelSU authorization request after the first check failed.
+            if (rootAcquired) runCatching { CpuGpu.restore(this) }
             active = false
             stopSelf()
         }
