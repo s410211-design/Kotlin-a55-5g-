@@ -31,6 +31,25 @@ class ControllerTest {
         assertTrue(plan.gpuMinKhz > Controller.GPU_BASE)
     }
 
+    @Test fun sustainedMaximumLoadRequestsVerifiedHardwareMaximums() {
+        val controller = Controller()
+        val input = sample(99.0, 99.0)
+        repeat(8) { controller.decide(input, ThermalState.NORMAL) }
+        val plan = controller.decide(input, ThermalState.NORMAL)
+        assertEquals(2_750_000L, plan.cpuMinKhz)
+        assertEquals(1_300_000L, plan.gpuMinKhz)
+    }
+
+    @Test fun warmTemperatureReducesBoostTargets() {
+        val controller = Controller()
+        val input = sample(99.0, 99.0)
+        repeat(8) { controller.decide(input, ThermalState.NORMAL) }
+        val plan = controller.decide(input, ThermalState.WARM)
+        assertEquals("WARM", plan.state)
+        assertTrue(plan.cpuMinKhz < 2_750_000L)
+        assertTrue(plan.gpuMinKhz < 1_300_000L)
+    }
+
     @Test fun missingGpuTelemetryReturnsGpuToBase() {
         val plan = Controller().decide(sample(95.0, null), ThermalState.NORMAL)
         assertEquals(Controller.GPU_BASE, plan.gpuMinKhz)
