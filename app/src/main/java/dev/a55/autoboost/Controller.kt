@@ -1,6 +1,6 @@
 package dev.a55.autoboost
 
-data class BoostPlan(val cpuMinKhz: Long, val gpuMinKhz: Long?, val state: String)
+data class BoostPlan(val cpuMinKhz: Long, val gpuMinKhz: Long, val state: String)
 
 /** Device-wide policy. CPU and GPU demand are evaluated independently. */
 class Controller {
@@ -14,11 +14,11 @@ class Controller {
     fun decide(sample: DeviceSample, thermal: ThermalState): BoostPlan {
         if (thermal == ThermalState.CRITICAL || thermal == ThermalState.UNKNOWN || sample.cpuLoad == null) {
             reset()
-            return BoostPlan(CPU_BASE, GPU_LEVELS[0], "SAFE")
+            return BoostPlan(CPU_BASE, GPU_BASE, "SAFE")
         }
         if (thermal == ThermalState.HOT) {
             reset()
-            return BoostPlan(CPU_BASE, GPU_LEVELS[0], "THERMAL")
+            return BoostPlan(CPU_BASE, GPU_BASE, "THERMAL")
         }
 
         cpuLevel = adjust(cpuLevel, levelFor(sample.cpuLoad), true)
@@ -29,7 +29,7 @@ class Controller {
         val cpuThermalFactor = if (thermal == ThermalState.WARM) 0.5 else 1.0
         val cpuTarget = CPU_BASE + (cpuLevel * CPU_STEP * cpuThermalFactor).toLong()
         val gpuIndex = if (thermal == ThermalState.WARM) maxOf(0, gpuLevel - 1) else gpuLevel
-        val gpuTarget = gpuValue?.let { GPU_LEVELS[gpuIndex.coerceIn(GPU_LEVELS.indices)] }
+        val gpuTarget = if (gpuValue == null) GPU_BASE else GPU_LEVELS[gpuIndex.coerceIn(GPU_LEVELS.indices)]
         return BoostPlan(cpuTarget, gpuTarget, if (thermal == ThermalState.WARM) "WARM" else "ACTIVE")
     }
 
@@ -59,7 +59,8 @@ class Controller {
 
     companion object {
         const val CPU_BASE = 533_000L
+        const val GPU_BASE = 450_000L
         private const val CPU_STEP = 200_000L
-        private val GPU_LEVELS = listOf(450_000L, 544_000L, 648_000L, 750_000L, 864_000L)
+        private val GPU_LEVELS = listOf(GPU_BASE, 544_000L, 648_000L, 750_000L, 864_000L)
     }
 }
