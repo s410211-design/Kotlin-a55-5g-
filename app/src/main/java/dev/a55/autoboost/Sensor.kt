@@ -22,7 +22,7 @@ object Sensor {
             File("/sys/devices/system/cpu/cpufreq/policy$policy/scaling_cur_freq").readTextOrNull()?.toLongOrNull()
         }.maxOrNull()
         val gpuFreq = CpuGpu.read("/sys/kernel/gpu/gpu_clock")?.toLongOrNull()
-        return DeviceSample(cpu, gpu, cpuFreq, gpuFreq, temperatures())
+        return DeviceSample(cpu, gpu, cpuFreq, gpuFreq, CpuGpu.thermalReadings())
     }
 
     private fun cpuPercent(raw: String): Double? {
