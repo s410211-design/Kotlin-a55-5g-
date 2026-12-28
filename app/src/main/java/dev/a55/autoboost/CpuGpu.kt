@@ -120,6 +120,7 @@ object CpuGpu {
         } else if (previousApplied != Long.MIN_VALUE && current != previousApplied && current != original) {
             return Result(false, current.toString(), "External value change detected")
         }
+        val originalValue = original ?: current
 
         if (current == target) {
             val saved = prefs.edit().putLong("applied:$path", target).commit()
@@ -131,12 +132,12 @@ object CpuGpu {
         // Read independently even if the write command reports failure: a sysfs write may
         // have taken effect before a later shell/readback error.
         val actual = read(path)?.toLongOrNull()
-        if (actual != null && actual != original) {
+        if (actual != null && actual != originalValue) {
             val saved = prefs.edit().putLong("applied:$path", actual).commit()
             if (!saved) {
                 // Best-effort immediate rollback, but only if the node still has our observed value.
                 if (read(path)?.toLongOrNull() == actual) {
-                    shell("echo $original > '$path'")
+                    shell("echo $originalValue > '$path'")
                 }
                 return Result(false, actual.toString(), "Applied value could not be journaled")
             }
