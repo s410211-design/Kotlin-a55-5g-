@@ -33,14 +33,14 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val service = Intent(this@MainActivity, MainService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-                info.text = "已要求啟動；Root 授權請選擇允許"
+                info.text = "已送出啟動請求；請查看通知欄的實際狀態"
             }
         }
         val stop = Button(this).apply {
             text = "停止並恢復原值"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, MainService::class.java))
-                info.text = "已要求停止並恢復"
+                info.text = "已要求停止並恢復；請查看通知欄確認結果"
             }
         }
         layout.addView(heading); layout.addView(info); layout.addView(start); layout.addView(stop)
