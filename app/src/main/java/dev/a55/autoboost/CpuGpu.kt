@@ -127,13 +127,21 @@ object CpuGpu {
             else Result(false, target.toString(), "Could not persist applied value")
         }
 
-        val (out, code) = shell("echo $target > '$path' && cat '$path'")
-        val actual = out.trim().lineSequence().lastOrNull()?.toLongOrNull()
-        if (code == 0 && actual == target) {
-            val saved = prefs.edit().putLong("applied:$path", target).commit()
-            return if (saved) Result(true, target.toString())
-            else Result(false, actual.toString(), "Applied but journal update failed")
+        val (_, code) = shell("echo $target > '$path'")
+        // Read independently even if the write command reports failure: a sysfs write may
+        // have taken effect before a later shell/readback error.
+        val actual = read(path)?.toLongOrNull()
+        if (actual != null && actual != original) {
+            val saved = prefs.edit().putLong("applied:$path", actual).commit()
+            if (!saved) {
+                // Best-effort immediate rollback, but only if the node still has our observed value.
+                if (read(path)?.toLongOrNull() == actual) {
+                    shell("echo $original > '$path'")
+                }
+                return Result(false, actual.toString(), "Applied value could not be journaled")
+            }
         }
+        if (code == 0 && actual == target) return Result(true, target.toString())
         return Result(false, actual?.toString(), "Write/readback mismatch ($code)")
     }
 
