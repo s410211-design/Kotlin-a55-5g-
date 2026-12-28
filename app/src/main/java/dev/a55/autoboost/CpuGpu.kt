@@ -41,13 +41,14 @@ object CpuGpu {
         val script = "for d in /sys/class/thermal/thermal_zone[0-9]*; do [ -r \"\$d/type\" ] && [ -r \"\$d/temp\" ] || continue; printf '%s|%s\\n' \"$(cat \"\$d/type\")\" \"$(cat \"\$d/temp\")\"; done"
         val (out, code) = shell(script)
         if (code != 0) return emptyMap()
-        return out.lineSequence().mapNotNull { line ->
+        val readings = out.lineSequence().mapNotNull { line ->
             val parts = line.split("|", limit = 2)
             val raw = parts.getOrNull(1)?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
             val celsius = if (raw > 1000) raw / 1000.0 else raw
             if (celsius !in 0.0..120.0) return@mapNotNull null
             parts[0].trim().lowercase().take(48) to celsius
-        }.toMap()
+        }.toList()
+        return readings.groupBy({ it.first }, { it.second }).mapValues { (_, temps) -> temps.maxOrNull() ?: 0.0 }
     }
 
     fun cpuMinNodes(): List<String> = (0..7).map {
