@@ -8,8 +8,8 @@ object Thermal {
         if (values.isEmpty()) return ThermalState.UNKNOWN
         val skin = values.filterKeys { it.contains("skin") }.values.maxOrNull()
         val battery = values.filterKeys { it.contains("battery") || it.contains("batt") }.values.maxOrNull()
-        val internal = values.filterKeys {
-            listOf("cpu", "gpu", "soc", "ap", "junction", "big", "little").any(it::contains)
+        val internal = values.filterKeys { name ->
+            listOf("cpu", "gpu", "soc", "ap", "junction", "big", "little").any { key -> name.contains(key) }
         }.values.maxOrNull()
         val hottest = internal ?: values.values.maxOrNull() ?: return ThermalState.UNKNOWN
         if ((skin ?: 0.0) >= 44.0 || (battery ?: 0.0) >= 44.0 || hottest >= 85.0) return ThermalState.CRITICAL
