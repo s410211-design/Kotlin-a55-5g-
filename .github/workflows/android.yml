@@ -1,5 +1,9 @@
 name: Android CI
 on:
+  push:
+    branches: [feature/global-autoboost-foundation]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
