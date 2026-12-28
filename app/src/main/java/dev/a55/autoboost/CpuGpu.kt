@@ -122,7 +122,7 @@ object CpuGpu {
             }
         }
         val editor = prefs.edit()
-        removeKeys.distinct().forEach(editor::remove)
+        removeKeys.distinct().forEach { editor.remove(it) }
         editor.apply()
         return restored
     }
