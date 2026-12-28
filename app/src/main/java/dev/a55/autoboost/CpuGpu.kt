@@ -38,7 +38,7 @@ object CpuGpu {
     }
 
     fun thermalReadings(): Map<String, Double> {
-        val script = "for d in /sys/class/thermal/thermal_zone[0-9]*; do [ -r \"$d/type\" ] && [ -r \"$d/temp\" ] || continue; printf '%s|%s\\n' \"$(cat \"$d/type\")\" \"$(cat \"$d/temp\")\"; done"
+        val script = "for d in /sys/class/thermal/thermal_zone[0-9]*; do [ -r \"\$d/type\" ] && [ -r \"\$d/temp\" ] || continue; printf '%s|%s\\n' \"$(cat \"\$d/type\")\" \"$(cat \"\$d/temp\")\"; done"
         val (out, code) = shell(script)
         if (code != 0) return emptyMap()
         return out.lineSequence().mapNotNull { line ->
@@ -62,9 +62,9 @@ object CpuGpu {
                 .filter { it <= requested }.maxOrNull() ?: 450_000L
         }
         val directory = path.substringBeforeLast('/')
-        val available = read("$directory/scaling_available_frequencies")
+        val available = read("\$directory/scaling_available_frequencies")
             ?.split(Regex("\\s+"))?.mapNotNull { it.toLongOrNull() }?.sorted()
-        val max = read("$directory/scaling_max_freq")?.toLongOrNull()
+        val max = read("\$directory/scaling_max_freq")?.toLongOrNull()
         val cap = if (max != null) minOf(requested, max) else requested
         return available?.filter { it <= cap }?.maxOrNull() ?: cap
     }
