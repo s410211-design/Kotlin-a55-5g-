@@ -3,6 +3,7 @@ package dev.a55.autoboost
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -23,6 +24,12 @@ class MainService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            active = false
+            worker?.interrupt()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!active) {
             active = true
             worker = Thread({ runController() }, "A55-AutoBoost").also { it.start() }
@@ -31,20 +38,18 @@ class MainService : Service() {
     }
 
     private fun runController() {
-        if (!CpuGpu.rootAvailable()) {
-            update("Root 不可用；未修改設定")
-            stopSelf()
-            return
-        }
-        val cpuNodes = CpuGpu.cpuMinNodes()
-        val gpuNode = CpuGpu.gpuMinNode()
-        if (cpuNodes.isEmpty()) {
-            update("找不到 CPU 控制節點")
-            stopSelf()
-            return
-        }
-        while (active && !Thread.currentThread().isInterrupted) {
-            try {
+        try {
+            if (!CpuGpu.rootAvailable()) {
+                update("Root 不可用；未修改設定")
+                return
+            }
+            val cpuNodes = CpuGpu.cpuMinNodes()
+            val gpuNode = CpuGpu.gpuMinNode()
+            if (cpuNodes.isEmpty()) {
+                update("找不到 CPU 控制節點")
+                return
+            }
+            while (active && !Thread.currentThread().isInterrupted) {
                 val sample = Sensor.sample()
                 val thermal = Thermal.state(sample)
                 val plan = controller.decide(sample, thermal)
@@ -55,21 +60,21 @@ class MainService : Service() {
                     CpuGpu.restore(this)
                     Thread.sleep(5_000)
                 } else Thread.sleep(1_500)
-            } catch (_: InterruptedException) {
-                break
-            } catch (e: Exception) {
-                update("控制錯誤：${e.javaClass.simpleName}")
-                CpuGpu.restore(this)
-                try { Thread.sleep(3_000) } catch (_: InterruptedException) { break }
             }
+        } catch (_: InterruptedException) {
+            // Normal stop path.
+        } catch (e: Exception) {
+            update("控制錯誤：${e.javaClass.simpleName}")
+        } finally {
+            CpuGpu.restore(this)
+            active = false
+            stopSelf()
         }
     }
 
     override fun onDestroy() {
         active = false
         worker?.interrupt()
-        worker?.join(1_000)
-        CpuGpu.restore(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -77,10 +82,18 @@ class MainService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(text: String): Notification {
+        val stopIntent = Intent(this, MainService::class.java).setAction(ACTION_STOP)
+        val pending = PendingIntent.getService(
+            this, 1, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else @Suppress("DEPRECATION") Notification.Builder(this)
         return builder.setContentTitle("A55 AutoBoost").setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_manage).setOngoing(true).build()
+            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "停止並恢復", pending).build())
+            .build()
     }
 
     private fun update(text: String) {
@@ -90,5 +103,6 @@ class MainService : Service() {
     companion object {
         private const val CHANNEL = "a55_autoboost"
         private const val ID = 5501
+        private const val ACTION_STOP = "dev.a55.autoboost.STOP"
     }
 }
