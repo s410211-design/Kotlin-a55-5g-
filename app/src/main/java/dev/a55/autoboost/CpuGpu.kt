@@ -27,10 +27,11 @@ object CpuGpu {
     private fun shell(script: String): Pair<String, Int> {
         var process: Process? = null
         return try {
-            process = ProcessBuilder("/system/bin/su", "-c", script)
+            val started = ProcessBuilder("/system/bin/su", "-c", script)
                 .redirectErrorStream(true)
                 .start()
-            val running = process
+            process = started
+            val running = started
             val output = CompletableFuture.supplyAsync {
                 running.inputStream.use { input ->
                     val retained = ByteArrayOutputStream()
