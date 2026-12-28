@@ -26,6 +26,7 @@ object CpuGpu {
         writable(path) || cpuReadNode.matches(path) ||
             path in setOf(
                 "/proc/stat",
+                "/sys/kernel/gpu/gpu_clock",
                 "$GPU_DIR/cur_freq",
                 "$GPU_DIR/max_freq",
                 "$GPU_DIR/available_frequencies",
