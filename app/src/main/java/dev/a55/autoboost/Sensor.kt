@@ -25,7 +25,7 @@ object Sensor {
         // The retail A55's devfreq current_utilization raw unit has not been validated.
         // Keep GPU load unavailable rather than mislabeling an unknown counter as percent.
         val gpuLoad: Double? = null
-        val gpuFreq = CpuGpu.read("/sys/class/devfreq/10e00000.sgpu/cur_freq")
+        val gpuFreq = CpuGpu.read("/sys/kernel/gpu/gpu_clock")
             ?.toLongOrNull()?.takeIf { it in 100_000L..2_000_000L }
 
         val temps = temperatures().ifEmpty { CpuGpu.thermalReadings() }
