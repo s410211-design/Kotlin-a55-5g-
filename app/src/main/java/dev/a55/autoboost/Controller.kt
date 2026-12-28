@@ -26,6 +26,7 @@ class Controller {
         if (gpuValue != null) gpuLevel = adjust(gpuLevel, levelFor(gpuValue), false)
         else { gpuLevel = 0; gpuUp = 0; gpuDown = 0 }
 
+        // At WARM, reduce CPU floor and step GPU down one level.
         val cpuThermalFactor = if (thermal == ThermalState.WARM) 0.5 else 1.0
         val cpuTarget = CPU_BASE + (cpuLevel * CPU_STEP * cpuThermalFactor).toLong()
         val gpuIndex = if (thermal == ThermalState.WARM) maxOf(0, gpuLevel - 1) else gpuLevel
@@ -60,7 +61,11 @@ class Controller {
     companion object {
         const val CPU_BASE = 533_000L
         const val GPU_BASE = 450_000L
-        private const val CPU_STEP = 200_000L
-        private val GPU_LEVELS = listOf(GPU_BASE, 544_000L, 648_000L, 750_000L, 864_000L)
+        // Top request is 2.75 GHz: policy0 clamps to its 2.05 GHz hardware max,
+        // while policy4 can reach its verified 2.75 GHz maximum.
+        private const val CPU_STEP = 554_250L
+        private val GPU_LEVELS = listOf(
+            GPU_BASE, 648_000L, 864_000L, 1_025_000L, 1_300_000L
+        )
     }
 }
