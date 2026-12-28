@@ -13,13 +13,22 @@ class ControllerTest {
         assertEquals(Controller.GPU_BASE, plan.gpuMinKhz)
     }
 
-    @Test fun sustainedHighCpuLoadRaisesCpuTarget() {
+    @Test fun sustainedHighCpuLoadRaisesCpuWithoutRaisingIdleGpu() {
         val controller = Controller()
         val input = sample(95.0, 10.0)
         controller.decide(input, ThermalState.NORMAL)
         val plan = controller.decide(input, ThermalState.NORMAL)
         assertTrue(plan.cpuMinKhz > Controller.CPU_BASE)
         assertEquals(Controller.GPU_BASE, plan.gpuMinKhz)
+    }
+
+    @Test fun sustainedHighGpuLoadRaisesGpuWithoutRaisingIdleCpu() {
+        val controller = Controller()
+        val input = sample(10.0, 95.0)
+        controller.decide(input, ThermalState.NORMAL)
+        val plan = controller.decide(input, ThermalState.NORMAL)
+        assertEquals(Controller.CPU_BASE, plan.cpuMinKhz)
+        assertTrue(plan.gpuMinKhz > Controller.GPU_BASE)
     }
 
     @Test fun missingGpuTelemetryReturnsGpuToBase() {
