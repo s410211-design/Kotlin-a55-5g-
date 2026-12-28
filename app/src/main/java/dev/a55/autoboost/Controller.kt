@@ -2,53 +2,64 @@ package dev.a55.autoboost
 
 data class BoostPlan(val cpuMinKhz: Long, val gpuMinKhz: Long?, val state: String)
 
+/** Device-wide policy. CPU and GPU demand are evaluated independently. */
 class Controller {
     private var cpuLevel = 0
     private var gpuLevel = 0
-    private var upSamples = 0
-    private var downSamples = 0
+    private var cpuUp = 0
+    private var cpuDown = 0
+    private var gpuUp = 0
+    private var gpuDown = 0
 
     fun decide(sample: DeviceSample, thermal: ThermalState): BoostPlan {
         if (thermal == ThermalState.CRITICAL || thermal == ThermalState.UNKNOWN || sample.cpuLoad == null) {
-            cpuLevel = 0; gpuLevel = 0; upSamples = 0; downSamples = 0
-            return BoostPlan(CPU_BASE, GPU_BASE, "SAFE")
+            reset()
+            return BoostPlan(CPU_BASE, GPU_LEVELS[0], "SAFE")
         }
         if (thermal == ThermalState.HOT) {
-            cpuLevel = 0; gpuLevel = 0
-            return BoostPlan(CPU_BASE, GPU_BASE, "THERMAL")
+            reset()
+            return BoostPlan(CPU_BASE, GPU_LEVELS[0], "THERMAL")
         }
 
-        val load = maxOf(sample.cpuLoad, sample.gpuLoad ?: 0.0)
-        val wanted = when {
-            load >= 88 -> 4
-            load >= 75 -> 3
-            load >= 58 -> 2
-            load >= 38 -> 1
-            else -> 0
-        }
-        if (wanted > cpuLevel) {
-            upSamples++
-            downSamples = 0
-            if (upSamples >= 2) { cpuLevel = minOf(wanted, cpuLevel + 1); gpuLevel = cpuLevel; upSamples = 0 }
-        } else if (wanted < cpuLevel) {
-            downSamples++
-            upSamples = 0
-            if (downSamples >= 4) { cpuLevel = maxOf(wanted, cpuLevel - 1); gpuLevel = cpuLevel; downSamples = 0 }
-        } else {
-            upSamples = 0; downSamples = 0
-        }
+        cpuLevel = adjust(cpuLevel, levelFor(sample.cpuLoad), true)
+        val gpuValue = sample.gpuLoad
+        if (gpuValue != null) gpuLevel = adjust(gpuLevel, levelFor(gpuValue), false)
+        else { gpuLevel = 0; gpuUp = 0; gpuDown = 0 }
 
-        val thermalFactor = if (thermal == ThermalState.WARM) 0.5 else 1.0
-        val cpu = CPU_BASE + (cpuLevel * CPU_STEP * thermalFactor).toLong()
-        // GPU boost requires a valid GPU utilization sample; never infer it from CPU load.
-        val gpu = sample.gpuLoad?.let { GPU_BASE + (gpuLevel * GPU_STEP * thermalFactor).toLong() }
-        return BoostPlan(cpu, gpu, if (thermal == ThermalState.WARM) "WARM" else "ACTIVE")
+        val cpuThermalFactor = if (thermal == ThermalState.WARM) 0.5 else 1.0
+        val cpuTarget = CPU_BASE + (cpuLevel * CPU_STEP * cpuThermalFactor).toLong()
+        val gpuIndex = if (thermal == ThermalState.WARM) maxOf(0, gpuLevel - 1) else gpuLevel
+        val gpuTarget = gpuValue?.let { GPU_LEVELS[gpuIndex.coerceIn(GPU_LEVELS.indices)] }
+        return BoostPlan(cpuTarget, gpuTarget, if (thermal == ThermalState.WARM) "WARM" else "ACTIVE")
+    }
+
+    private fun adjust(current: Int, wanted: Int, cpu: Boolean): Int {
+        if (wanted > current) {
+            if (cpu) { cpuUp++; cpuDown = 0; if (cpuUp >= 2) { cpuUp = 0; return minOf(wanted, current + 1) } }
+            else { gpuUp++; gpuDown = 0; if (gpuUp >= 2) { gpuUp = 0; return minOf(wanted, current + 1) } }
+        } else if (wanted < current) {
+            if (cpu) { cpuDown++; cpuUp = 0; if (cpuDown >= 4) { cpuDown = 0; return maxOf(wanted, current - 1) } }
+            else { gpuDown++; gpuUp = 0; if (gpuDown >= 4) { gpuDown = 0; return maxOf(wanted, current - 1) } }
+        } else if (cpu) { cpuUp = 0; cpuDown = 0 } else { gpuUp = 0; gpuDown = 0 }
+        return current
+    }
+
+    private fun levelFor(load: Double): Int = when {
+        load >= 88 -> 4
+        load >= 75 -> 3
+        load >= 58 -> 2
+        load >= 38 -> 1
+        else -> 0
+    }
+
+    private fun reset() {
+        cpuLevel = 0; gpuLevel = 0
+        cpuUp = 0; cpuDown = 0; gpuUp = 0; gpuDown = 0
     }
 
     companion object {
         const val CPU_BASE = 533_000L
-        const val GPU_BASE = 450_000L
-        const val CPU_STEP = 200_000L
-        const val GPU_STEP = 100_000L
+        private const val CPU_STEP = 200_000L
+        private val GPU_LEVELS = listOf(450_000L, 544_000L, 648_000L, 750_000L, 864_000L)
     }
 }
