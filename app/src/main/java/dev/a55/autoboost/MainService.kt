@@ -53,13 +53,25 @@ class MainService : Service() {
                 val sample = Sensor.sample()
                 val thermal = Thermal.state(sample)
                 val plan = controller.decide(sample, thermal)
-                cpuNodes.forEach { CpuGpu.apply(this, it, plan.cpuMinKhz) }
-                if (gpuNode != null && plan.gpuMinKhz != null) CpuGpu.apply(this, gpuNode, plan.gpuMinKhz)
-                update("CPU ${sample.cpuLoad?.toInt() ?: "--"}% · GPU ${sample.gpuLoad?.toInt() ?: "--"}% · ${thermal.name}")
-                if (thermal == ThermalState.CRITICAL || thermal == ThermalState.UNKNOWN) {
+                if (plan.state == "SAFE" || plan.state == "THERMAL") {
                     CpuGpu.restore(this)
-                    Thread.sleep(5_000)
-                } else Thread.sleep(1_500)
+                    update("保護模式 · CPU ${sample.cpuLoad?.toInt() ?: "--"}% · ${thermal.name}")
+                    Thread.sleep(3_000)
+                    continue
+                }
+
+                val results = cpuNodes.map { CpuGpu.apply(this, it, plan.cpuMinKhz) }.toMutableList()
+                if (gpuNode != null) results += CpuGpu.apply(this, gpuNode, plan.gpuMinKhz)
+                val failed = results.any { !it.ok }
+                if (failed) {
+                    CpuGpu.restore(this)
+                    update("寫入驗證失敗；已恢復可恢復項目")
+                    Thread.sleep(3_000)
+                    continue
+                }
+                val gpuStatus = if (gpuNode == null) "GPU節點不可用" else "GPU已控制"
+                update("CPU ${sample.cpuLoad?.toInt() ?: "--"}% · GPU ${sample.gpuLoad?.toInt() ?: "--"}% · ${thermal.name} · $gpuStatus")
+                Thread.sleep(1_500)
             }
         } catch (_: InterruptedException) {
             // Normal stop path.
