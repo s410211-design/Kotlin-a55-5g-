@@ -1,14 +1,16 @@
 package dev.a55.autoboost
 
 import android.content.Context
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** Sole privileged sysfs gateway. Only verified minimum-frequency controls are writable. */
 object CpuGpu {
     data class Result(val ok: Boolean, val value: String? = null, val error: String? = null)
     private const val PREFS = "restore_journal"
+    private const val ROOT_TIMEOUT_SECONDS = 15L
+    private const val OUTPUT_LIMIT = 8192
     private val cpuNode = Regex("/sys/devices/system/cpu/cpufreq/policy[0-9]+/scaling_min_freq")
     private val cpuPolicyFile = Regex("/sys/devices/system/cpu/cpufreq/policy[0-9]+/(scaling_cur_freq|scaling_max_freq|scaling_available_frequencies)")
 
@@ -16,18 +18,40 @@ object CpuGpu {
 
     private fun readable(path: String): Boolean =
         writable(path) || cpuPolicyFile.matches(path) || path == "/proc/stat" ||
-        path in setOf("/sys/kernel/gpu/gpu_busy", "/sys/kernel/gpu/gpu_clock", "/sys/kernel/gpu/gpu_tmu")
+            path in setOf("/sys/kernel/gpu/gpu_busy", "/sys/kernel/gpu/gpu_clock", "/sys/kernel/gpu/gpu_tmu")
 
+    /**
+     * Drain stdout while the process runs (avoids pipe deadlocks), cap retained output,
+     * use the known KernelSU entry point, and allow time for the first authorization prompt.
+     */
     private fun shell(script: String): Pair<String, Int> = try {
-        val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
-        if (!p.waitFor(3, TimeUnit.SECONDS)) {
-            p.destroyForcibly()
+        val process = ProcessBuilder("/system/bin/su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.use { input ->
+                val retained = ByteArrayOutputStream()
+                val buffer = ByteArray(1024)
+                var count: Int
+                while (input.read(buffer).also { count = it } != -1) {
+                    val remaining = OUTPUT_LIMIT - retained.size()
+                    if (remaining > 0) retained.write(buffer, 0, minOf(count, remaining))
+                }
+                retained.toString(Charsets.UTF_8.name())
+            }
+        }
+        if (!process.waitFor(ROOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(1, TimeUnit.SECONDS)
+            output.cancel(true)
             "" to 124
         } else {
-            val output = BufferedReader(InputStreamReader(p.inputStream)).use { it.readText().take(8192) }
-            output to p.exitValue()
+            val text = runCatching { output.get(2, TimeUnit.SECONDS) }.getOrDefault("")
+            text to process.exitValue()
         }
-    } catch (e: Exception) { (e.message ?: "root unavailable") to 126 }
+    } catch (e: Exception) {
+        (e.message ?: "root unavailable") to 126
+    }
 
     fun rootStatus(): String {
         val (out, code) = shell("id")
@@ -51,7 +75,7 @@ object CpuGpu {
             val parts = line.split("|", limit = 2)
             val raw = parts.getOrNull(1)?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
             val celsius = if (raw > 1000) raw / 1000.0 else raw
-            if (celsius !in 0.0..120.0) return@mapNotNull null
+            if (!celsius.isFinite() || celsius !in 0.0..120.0) return@mapNotNull null
             parts[0].trim().lowercase().take(48) to celsius
         }.toList()
         return readings.groupBy({ it.first }, { it.second }).mapValues { (_, temps) -> temps.maxOrNull() ?: 0.0 }
@@ -69,9 +93,9 @@ object CpuGpu {
                 .filter { it <= requested }.maxOrNull() ?: 450_000L
         }
         val directory = path.substringBeforeLast('/')
-        val available = read("\$directory/scaling_available_frequencies")
+        val available = read("$directory/scaling_available_frequencies")
             ?.split(Regex("\\s+"))?.mapNotNull { it.toLongOrNull() }?.sorted()
-        val max = read("\$directory/scaling_max_freq")?.toLongOrNull()
+        val max = read("$directory/scaling_max_freq")?.toLongOrNull()
         val cap = if (max != null) minOf(requested, max) else requested
         return available?.filter { it <= cap }?.maxOrNull() ?: cap
     }
