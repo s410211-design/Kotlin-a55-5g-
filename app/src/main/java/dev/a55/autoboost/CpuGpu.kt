@@ -29,7 +29,7 @@ object CpuGpu {
         }
     } catch (e: Exception) { (e.message ?: "root unavailable") to 126 }
 
-    fun rootAvailable(): Boolean = shell("id").first.startsWith("uid=0")
+    fun rootStatus(): String {\n        val (out, code) = shell("id")\n        return if (code == 0 && out.trim().startsWith("uid=0")) "Root 已取得：${out.trim().take(100)}"\n        else "Root 呼叫失敗（exit=$code）：${out.trim().ifEmpty { "su 沒有回傳內容" }.take(140)}"\n    }\n\n    fun rootAvailable(): Boolean = rootStatus().startsWith("Root 已取得")
 
     fun read(path: String): String? {
         if (!readable(path)) return null
