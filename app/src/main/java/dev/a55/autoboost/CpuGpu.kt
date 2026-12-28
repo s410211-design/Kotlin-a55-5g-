@@ -29,7 +29,13 @@ object CpuGpu {
         }
     } catch (e: Exception) { (e.message ?: "root unavailable") to 126 }
 
-    fun rootStatus(): String {\n        val (out, code) = shell("id")\n        return if (code == 0 && out.trim().startsWith("uid=0")) "Root 已取得：${out.trim().take(100)}"\n        else "Root 呼叫失敗（exit=$code）：${out.trim().ifEmpty { "su 沒有回傳內容" }.take(140)}"\n    }\n\n    fun rootAvailable(): Boolean = rootStatus().startsWith("Root 已取得")
+    fun rootStatus(): String {
+        val (out, code) = shell("id")
+        return if (code == 0 && out.trim().startsWith("uid=0")) "Root 已取得：${out.trim().take(100)}"
+        else "Root 呼叫失敗（exit=$code）：${out.trim().ifEmpty { "su 沒有回傳內容" }.take(140)}"
+    }
+
+    fun rootAvailable(): Boolean = rootStatus().startsWith("Root 已取得")
 
     fun read(path: String): String? {
         if (!readable(path)) return null
@@ -38,7 +44,8 @@ object CpuGpu {
     }
 
     fun thermalReadings(): Map<String, Double> {
-        val script = "for d in /sys/class/thermal/thermal_zone[0-9]*; do [ -r \"\$d/type\" ] && [ -r \"\$d/temp\" ] || continue; printf '%s|%s\\n' \"$(cat \"\$d/type\")\" \"$(cat \"\$d/temp\")\"; done"
+        val script = "for d in /sys/class/thermal/thermal_zone[0-9]*; do [ -r \"\$d/type\" ] && [ -r \"\$d/temp\" ] || continue; printf '%s|%s\
+' \"$(cat \"\$d/type\")\" \"$(cat \"\$d/temp\")\"; done"
         val (out, code) = shell(script)
         if (code != 0) return emptyMap()
         val readings = out.lineSequence().mapNotNull { line ->
